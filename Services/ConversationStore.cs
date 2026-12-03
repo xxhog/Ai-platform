@@ -69,6 +69,22 @@ public sealed class ConversationStore
         finally { _gate.Release(); }
     }
 
+    public async Task<Conversation?> SetDocumentAsync(string id, string fileName, string text, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var items = await ReadAsync(cancellationToken);
+            var conversation = items.FirstOrDefault(item => item.Id == id);
+            if (conversation is null) return null;
+            conversation.DocumentFileName = Path.GetFileName(fileName);
+            conversation.DocumentText = text;
+            conversation.UpdatedAt = DateTime.UtcNow;
+            await WriteAsync(items, cancellationToken);
+            return conversation;
+        }
+        finally { _gate.Release(); }
+    }
     public async Task<bool> RenameAsync(string id, string title, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);

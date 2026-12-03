@@ -29,7 +29,7 @@
         </main>
         <div class="composer-wrap">
             <form class="composer" id="chat-form"><textarea id="prompt" rows="2" placeholder="Напишите сообщение..." aria-label="Сообщение"></textarea>
-                <div class="composer-actions"><div class="composer-tools"><label class="tool-button" for="document">＋<span class="visually-hidden">Добавить документ</span></label><input id="document" class="visually-hidden" type="file" accept=".pdf,.docx,.txt" /><span class="tool-divider"></span><span class="context-label" id="file-name">Спросить что угодно</span></div><div class="send-actions"><button class="stop-button" id="stop-generation" type="button" hidden>Остановить</button><button class="send-button" id="send" type="submit" aria-label="Отправить сообщение" disabled>↑</button></div></div>
+                <div class="composer-actions"><div class="composer-tools"><label class="tool-button" for="document">＋<span class="visually-hidden">Добавить документ</span></label><input id="document" class="visually-hidden" type="file" accept=".pdf,.docx,.txt" /><span class="tool-divider"></span><span class="context-label" id="file-name" aria-live="polite">Спросить что угодно</span></div><div class="send-actions"><button class="stop-button" id="stop-generation" type="button" hidden>Остановить</button><button class="send-button" id="send" type="submit" aria-label="Отправить сообщение" disabled>↑</button></div></div>
             </form><p class="disclaimer">AI может допускать ошибки. Проверяйте важную информацию.</p>
         </div>
     </section>
@@ -50,29 +50,317 @@
 </dialog>
 @section Scripts {
 <script>
-const promptBox=document.querySelector('#prompt'),sendButton=document.querySelector('#send'),stopButton=document.querySelector('#stop-generation'),form=document.querySelector('#chat-form'),messages=document.querySelector('#messages'),fileInput=document.querySelector('#document'),historyList=document.querySelector('#history-list');
-let activeConversationId=null,controller=null;
-const api=async(url,options={})=>{const response=await fetch(url,{headers:{'Content-Type':'application/json',...(options.headers||{})},...options});if(!response.ok){let message='Не удалось выполнить действие.';try{const problem=await response.json();message=problem.detail||problem.title||message}catch{}throw new Error(message)}return response.status===204?null:response.json()};
-const showMessages=items=>{messages.replaceChildren();for(const item of items){const bubble=document.createElement('p');bubble.className=item.role==='assistant'?'assistant-message':'user-message';bubble.textContent=item.content;messages.append(bubble)}messages.classList.toggle('messages-visible',items.length>0)};
-const refreshHistory=async()=>{const items=await api('/api/conversations');historyList.replaceChildren();if(!items.length){const empty=document.createElement('p');empty.className='empty-history';empty.textContent='Здесь появятся ваши диалоги';historyList.append(empty);return}for(const item of items){const row=document.createElement('div');row.className='history-item'+(item.id===activeConversationId?' active':'');const select=document.createElement('button');select.className='history-select';select.textContent=item.title;select.title=item.title;select.onclick=()=>openConversation(item.id);const rename=document.createElement('button');rename.className='history-action';rename.textContent='✎';rename.title='Переименовать';rename.onclick=()=>renameConversation(item);const remove=document.createElement('button');remove.className='history-action';remove.textContent='×';remove.title='Удалить';remove.onclick=()=>deleteConversation(item);row.append(select,rename,remove);historyList.append(row)}};
-const openConversation=async id=>{const item=await api(`/api/conversations/${id}`);activeConversationId=item.id;showMessages(item.messages);await refreshHistory()};
-const createConversation=async()=>{const item=await api('/api/conversations',{method:'POST'});activeConversationId=item.id;showMessages([]);await refreshHistory();promptBox.focus()};
-const conversationDialog=document.querySelector('#conversation-dialog'),dialogForm=document.querySelector('#conversation-dialog-form'),dialogTitle=document.querySelector('#dialog-title'),dialogCopy=document.querySelector('#dialog-copy'),dialogLabel=document.querySelector('#dialog-label'),dialogInput=document.querySelector('#dialog-input'),dialogError=document.querySelector('#dialog-error'),dialogConfirm=document.querySelector('#dialog-confirm');
-let dialogOperation=null;
-const openConversationDialog=(mode,item)=>new Promise(resolve=>{dialogOperation={mode,item,resolve};dialogError.hidden=true;dialogError.textContent='';dialogInput.value=item.title;dialogInput.hidden=mode==='delete';dialogLabel.hidden=mode==='delete';dialogTitle.textContent=mode==='rename'?'Переименовать диалог':'Удалить диалог?';dialogCopy.textContent=mode==='rename'?'Название будет видно в списке истории.':'Диалог и все его сообщения будут удалены.';dialogConfirm.textContent=mode==='rename'?'Сохранить':'Удалить';dialogConfirm.classList.toggle('dialog-danger',mode==='delete');conversationDialog.showModal();if(mode==='rename')dialogInput.focus();else dialogConfirm.focus()});
-const closeConversationDialog=result=>{if(!dialogOperation)return;const resolve=dialogOperation.resolve;dialogOperation=null;conversationDialog.close();resolve(result)};
-document.querySelector('#dialog-cancel').onclick=()=>closeConversationDialog(null);
-conversationDialog.addEventListener('click',event=>{if(event.target===conversationDialog)closeConversationDialog(null)});
-conversationDialog.addEventListener('cancel',event=>{event.preventDefault();closeConversationDialog(null)});
-dialogForm.addEventListener('submit',async event=>{event.preventDefault();if(!dialogOperation)return;const {mode,item}=dialogOperation;const title=dialogInput.value.trim();if(mode==='rename'&&(!title||title.length>80)){dialogError.textContent='Введите название от 1 до 80 символов.';dialogError.hidden=false;dialogInput.focus();return}dialogConfirm.disabled=true;dialogError.hidden=true;try{if(mode==='rename')await api(`/api/conversations/${item.id}`,{method:'PUT',body:JSON.stringify({title})});else{await api(`/api/conversations/${item.id}`,{method:'DELETE'});if(activeConversationId===item.id){activeConversationId=null;showMessages([])}}await refreshHistory();closeConversationDialog(true)}catch(error){dialogError.textContent=error.message||'Не удалось выполнить действие.';dialogError.hidden=false}finally{dialogConfirm.disabled=false}});
-const renameConversation=item=>openConversationDialog('rename',item);
-const deleteConversation=item=>openConversationDialog('delete',item);
-document.querySelector('#new-chat').onclick=()=>createConversation().catch(()=>alert('Не удалось создать диалог.'));
-promptBox.addEventListener('input',()=>sendButton.disabled=!promptBox.value.trim()||controller!==null);
-stopButton.onclick=()=>controller?.abort();
-document.querySelectorAll('[data-prompt]').forEach(button=>button.addEventListener('click',()=>{promptBox.value=button.dataset.prompt;promptBox.dispatchEvent(new Event('input'));promptBox.focus()}));
-fileInput.addEventListener('change',()=>document.querySelector('#file-name').textContent=fileInput.files[0]?.name||'Спросить что угодно');
-form.addEventListener('submit',async event=>{event.preventDefault();const content=promptBox.value.trim();if(!content||controller)return;controller=new AbortController();sendButton.disabled=true;stopButton.hidden=false;try{if(!activeConversationId)await createConversation();const response=await fetch(`/api/conversations/${activeConversationId}/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content}),signal:controller.signal});if(!response.ok){let message='Не удалось получить ответ.';try{const problem=await response.json();message=problem.detail||problem.title||message}catch{}throw new Error(message)}const userBubble=document.createElement('p');userBubble.className='user-message';userBubble.textContent=content;messages.append(userBubble);const answer=document.createElement('p');answer.className='assistant-message';messages.append(answer);messages.classList.add('messages-visible');promptBox.value='';const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const events=buffer.split('\n\n');buffer=events.pop()||'';for(const block of events){const dataLine=block.split('\n').find(part=>part.startsWith('data:'));if(!dataLine)continue;const data=dataLine.slice(5).trim();if(data==='[DONE]')continue;const part=JSON.parse(data);if(block.startsWith('event: error'))throw new Error(part.error||'Ошибка OpenRouter');if(part.text)answer.textContent+=part.text}}await refreshHistory()}catch(error){if(error.name!=='AbortError')alert(error.message||'Не удалось получить ответ.')}finally{controller=null;stopButton.hidden=true;promptBox.dispatchEvent(new Event('input'))}});
-refreshHistory().catch(()=>{historyList.innerHTML='<p class="empty-history">Не удалось загрузить историю</p>'});
+const promptBox = document.querySelector('#prompt');
+const sendButton = document.querySelector('#send');
+const stopButton = document.querySelector('#stop-generation');
+const form = document.querySelector('#chat-form');
+const messages = document.querySelector('#messages');
+const fileInput = document.querySelector('#document');
+const fileNameLabel = document.querySelector('#file-name');
+const historyList = document.querySelector('#history-list');
+const maxDocumentBytes = 8 * 1024 * 1024;
+let activeConversationId = null;
+let controller = null;
+let navigating = false;
+let attachedFileName = '';
+
+const api = async (url, options = {}) => {
+    const response = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+    });
+    if (!response.ok) {
+        let message = 'Не удалось выполнить действие.';
+        try {
+            const problem = await response.json();
+            message = problem.detail || problem.title || problem.error || message;
+        } catch { }
+        throw new Error(message);
+    }
+    return response.status === 204 ? null : response.json();
+};
+
+const responseError = async (response, fallback) => {
+    try {
+        const problem = await response.json();
+        return problem.detail || problem.title || problem.error || fallback;
+    } catch {
+        return fallback;
+    }
+};
+
+const updateSendButton = () => {
+    const busy = controller !== null || navigating;
+    sendButton.disabled = (!promptBox.value.trim() && !fileInput.files.length) || busy;
+    fileInput.disabled = busy;
+    document.querySelector('#new-chat').disabled = busy;
+    historyList.querySelectorAll('button').forEach(button => button.disabled = busy);
+};
+
+const updateDocumentLabel = () => {
+    const selected = fileInput.files[0];
+    const name = selected?.name || attachedFileName;
+    fileNameLabel.textContent = selected ? `Выбран файл: ${name}` : name ? `Документ: ${name}` : 'PDF, DOCX, TXT · до 8 МБ';
+    fileNameLabel.title = name;
+};
+
+const navigate = async action => {
+    if (controller || navigating) return;
+    navigating = true;
+    updateSendButton();
+    try { await action(); }
+    catch (error) { alert(error.message || 'Не удалось открыть диалог.'); }
+    finally { navigating = false; updateSendButton(); }
+};
+
+const showMessages = items => {
+    messages.replaceChildren();
+    for (const item of items) {
+        const bubble = document.createElement('p');
+        bubble.className = item.role === 'assistant' ? 'assistant-message' : 'user-message';
+        bubble.textContent = item.content;
+        messages.append(bubble);
+    }
+    messages.classList.toggle('messages-visible', items.length > 0);
+    document.querySelector('.welcome').hidden = items.length > 0;
+};
+
+const refreshHistory = async () => {
+    const items = await api('/api/conversations');
+    historyList.replaceChildren();
+    if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-history';
+        empty.textContent = 'Здесь появятся ваши диалоги';
+        historyList.append(empty);
+        return;
+    }
+    for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'history-item' + (item.id === activeConversationId ? ' active' : '');
+        const select = document.createElement('button');
+        select.className = 'history-select';
+        select.textContent = item.title;
+        select.title = item.title;
+        select.onclick = () => navigate(() => openConversation(item.id));
+        const rename = document.createElement('button');
+        rename.className = 'history-action';
+        rename.textContent = '✎';
+        rename.title = 'Переименовать';
+        rename.onclick = () => renameConversation(item);
+        const remove = document.createElement('button');
+        remove.className = 'history-action';
+        remove.textContent = '×';
+        remove.title = 'Удалить';
+        remove.onclick = () => deleteConversation(item);
+        row.append(select, rename, remove);
+        historyList.append(row);
+    }
+    updateSendButton();
+};
+
+const openConversation = async id => {
+    const item = await api(`/api/conversations/${id}`);
+    activeConversationId = item.id;
+    fileInput.value = '';
+    attachedFileName = item.documentFileName || '';
+    updateDocumentLabel();
+    showMessages(item.messages);
+    await refreshHistory();
+};
+
+const createConversation = async (keepSelectedFile = false) => {
+    const item = await api('/api/conversations', { method: 'POST' });
+    activeConversationId = item.id;
+    attachedFileName = '';
+    if (!keepSelectedFile) fileInput.value = '';
+    updateDocumentLabel();
+    showMessages([]);
+    await refreshHistory();
+    promptBox.focus();
+};
+
+const conversationDialog = document.querySelector('#conversation-dialog');
+const dialogForm = document.querySelector('#conversation-dialog-form');
+const dialogTitle = document.querySelector('#dialog-title');
+const dialogCopy = document.querySelector('#dialog-copy');
+const dialogLabel = document.querySelector('#dialog-label');
+const dialogInput = document.querySelector('#dialog-input');
+const dialogError = document.querySelector('#dialog-error');
+const dialogConfirm = document.querySelector('#dialog-confirm');
+let dialogOperation = null;
+
+const openConversationDialog = (mode, item) => new Promise(resolve => {
+    dialogOperation = { mode, item, resolve };
+    dialogError.hidden = true;
+    dialogError.textContent = '';
+    dialogInput.value = item.title;
+    dialogInput.hidden = mode === 'delete';
+    dialogLabel.hidden = mode === 'delete';
+    dialogTitle.textContent = mode === 'rename' ? 'Переименовать диалог' : 'Удалить диалог?';
+    dialogCopy.textContent = mode === 'rename'
+        ? 'Название будет видно в списке истории.'
+        : 'Диалог и все его сообщения будут удалены.';
+    dialogConfirm.textContent = mode === 'rename' ? 'Сохранить' : 'Удалить';
+    dialogConfirm.classList.toggle('dialog-danger', mode === 'delete');
+    conversationDialog.showModal();
+    if (mode === 'rename') dialogInput.focus();
+    else dialogConfirm.focus();
+});
+
+const closeConversationDialog = result => {
+    if (!dialogOperation) return;
+    const resolve = dialogOperation.resolve;
+    dialogOperation = null;
+    conversationDialog.close();
+    resolve(result);
+};
+
+document.querySelector('#dialog-cancel').onclick = () => closeConversationDialog(null);
+conversationDialog.addEventListener('click', event => {
+    if (event.target === conversationDialog) closeConversationDialog(null);
+});
+conversationDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closeConversationDialog(null);
+});
+dialogForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!dialogOperation) return;
+    const { mode, item } = dialogOperation;
+    const title = dialogInput.value.trim();
+    if (mode === 'rename' && (!title || title.length > 80)) {
+        dialogError.textContent = 'Введите название от 1 до 80 символов.';
+        dialogError.hidden = false;
+        dialogInput.focus();
+        return;
+    }
+    dialogConfirm.disabled = true;
+    dialogError.hidden = true;
+    try {
+        if (mode === 'rename') {
+            await api(`/api/conversations/${item.id}`, { method: 'PUT', body: JSON.stringify({ title }) });
+        } else {
+            await api(`/api/conversations/${item.id}`, { method: 'DELETE' });
+            if (activeConversationId === item.id) {
+                activeConversationId = null;
+                fileInput.value = '';
+                attachedFileName = '';
+                updateDocumentLabel();
+                updateSendButton();
+                showMessages([]);
+            }
+        }
+        await refreshHistory();
+        closeConversationDialog(true);
+    } catch (error) {
+        dialogError.textContent = error.message || 'Не удалось выполнить действие.';
+        dialogError.hidden = false;
+    } finally {
+        dialogConfirm.disabled = false;
+    }
+});
+
+const renameConversation = item => { if (!controller && !navigating) return openConversationDialog('rename', item); };
+const deleteConversation = item => { if (!controller && !navigating) return openConversationDialog('delete', item); };
+
+document.querySelector('#new-chat').onclick = () => navigate(async () => { await createConversation(); promptBox.value = ''; });
+promptBox.addEventListener('input', updateSendButton);
+stopButton.onclick = () => controller?.abort();
+document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => {
+    promptBox.value = button.dataset.prompt;
+    promptBox.dispatchEvent(new Event('input'));
+    promptBox.focus();
+}));
+fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (file && (file.size > maxDocumentBytes || !/\.(pdf|docx|txt)$/i.test(file.name))) {
+        fileInput.value = '';
+        alert(file.size > maxDocumentBytes ? 'Размер файла не должен превышать 8 МБ.' : 'Выберите PDF, DOCX или TXT.');
+    }
+    updateDocumentLabel();
+    updateSendButton();
+});
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const selectedFile = fileInput.files[0];
+    let content = promptBox.value.trim();
+    if (!content && selectedFile) {
+        content = 'Сделай краткое содержание документа: укажи его тему, основные тезисы и выводы.';
+    }
+    if (!content || controller || navigating) return;
+    controller = new AbortController();
+    updateSendButton();
+    stopButton.hidden = false;
+    try {
+        if (!activeConversationId) await createConversation(true);
+        const conversationId = activeConversationId;
+        if (selectedFile) {
+            const uploadBody = new FormData();
+            uploadBody.append('file', selectedFile);
+            const uploadResponse = await fetch(`/api/conversations/${conversationId}/documents`, {
+                method: 'POST',
+                body: uploadBody,
+                signal: controller.signal
+            });
+            if (!uploadResponse.ok) throw new Error(await responseError(uploadResponse, 'Не удалось обработать документ.'));
+            const uploadedDocument = await uploadResponse.json();
+            fileInput.value = '';
+            attachedFileName = uploadedDocument.fileName;
+            updateDocumentLabel();
+        }
+
+        const response = await fetch(`/api/conversations/${conversationId}/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content }),
+            signal: controller.signal
+        });
+        if (!response.ok) throw new Error(await responseError(response, 'Не удалось получить ответ.'));
+
+        const userBubble = document.createElement('p');
+        userBubble.className = 'user-message';
+        userBubble.textContent = content;
+        messages.append(userBubble);
+        const answer = document.createElement('p');
+        answer.className = 'assistant-message';
+        messages.append(answer);
+        messages.classList.add('messages-visible');
+        document.querySelector('.welcome').hidden = true;
+        promptBox.value = '';
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const events = buffer.split('\n\n');
+            buffer = events.pop() || '';
+            for (const block of events) {
+                const dataLine = block.split('\n').find(part => part.startsWith('data:'));
+                if (!dataLine) continue;
+                const data = dataLine.slice(5).trim();
+                if (data === '[DONE]') continue;
+                const part = JSON.parse(data);
+                if (block.startsWith('event: error')) throw new Error(part.error || 'Ошибка OpenRouter');
+                if (part.text) answer.textContent += part.text;
+            }
+        }
+    } catch (error) {
+        if (error.name !== 'AbortError') alert(error.message || 'Не удалось получить ответ.');
+    } finally {
+        controller = null;
+        stopButton.hidden = true;
+        updateSendButton();
+        await refreshHistory().catch(() => {});
+    }
+});
+
+updateDocumentLabel();
+refreshHistory().catch(() => {
+    historyList.innerHTML = '<p class="empty-history">Не удалось загрузить историю</p>';
+});
 </script>
 }

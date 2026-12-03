@@ -7,4 +7,8 @@
     <UserSecretsId>5118bc73-77f0-4b6e-9075-dc51006f58ac</UserSecretsId>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
 </Project>
