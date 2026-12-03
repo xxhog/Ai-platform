@@ -13,7 +13,7 @@
         <div class="sidebar-bottom"><div class="avatar">У</div><div><strong>Учебный аккаунт</strong><small>Локальная версия</small></div><span class="more">···</span></div>
     </aside>
     <section class="workspace">
-        <header class="topbar"><span class="model-picker">Vektor <span class="chevron">⌄</span></span><span class="top-action">Учебный проект</span></header>
+        <header class="topbar"><span class="model-picker">Vektor <span class="chevron">⌄</span></span><button class="top-action" id="open-admin" type="button">Статистика</button></header>
         <main class="chat-scroll">
             <section class="welcome">
                 <div class="welcome-star" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M6 11.5 15 22l11-13M18.5 9H26v7.5" /></svg></div><p class="eyebrow">ВАШ ИИ-ПОМОЩНИК</p><h1>С чего начнём?</h1>
@@ -48,6 +48,13 @@
         </div>
     </form>
 </dialog>
+<dialog class="admin-dialog" id="admin-dialog" aria-labelledby="admin-title">
+    <div class="admin-heading"><div><p class="dialog-eyebrow">АДМИНИСТРИРОВАНИЕ</p><h2 id="admin-title">Использование Vektor</h2></div><button class="admin-close" id="admin-close" type="button" aria-label="Закрыть">×</button></div>
+    <p class="dialog-copy">Статистика локальной версии приложения.</p>
+    <div class="admin-stats" id="admin-stats"><div class="admin-stat"><span>Пользователи</span><strong>—</strong></div><div class="admin-stat"><span>Запросы всего</span><strong>—</strong></div><div class="admin-stat"><span>Запросы сегодня</span><strong>—</strong></div></div>
+    <h3 class="admin-users-title">Пользователи</h3>
+    <div class="admin-user-list" id="admin-user-list"><p class="dialog-copy">Загружаем статистику…</p></div>
+</dialog>
 @section Scripts {
 <script>
 const promptBox = document.querySelector('#prompt');
@@ -59,6 +66,7 @@ const fileInput = document.querySelector('#document');
 const fileNameLabel = document.querySelector('#file-name');
 const historyList = document.querySelector('#history-list');
 const maxDocumentBytes = 8 * 1024 * 1024;
+const adminDialog = document.querySelector('#admin-dialog');
 let activeConversationId = null;
 let controller = null;
 let navigating = false;
@@ -265,6 +273,46 @@ const renameConversation = item => { if (!controller && !navigating) return open
 const deleteConversation = item => { if (!controller && !navigating) return openConversationDialog('delete', item); };
 
 document.querySelector('#new-chat').onclick = () => navigate(async () => { await createConversation(); promptBox.value = ''; });
+document.querySelector('#open-admin').onclick = async () => {
+    adminDialog.showModal();
+    const stats = document.querySelector('#admin-stats');
+    const users = document.querySelector('#admin-user-list');
+    stats.setAttribute('aria-busy', 'true');
+    try {
+        const data = await api('/api/admin/usage');
+        stats.innerHTML = '';
+        for (const [label, value] of [['Пользователи', data.totalUsers], ['Запросы всего', data.totalRequests], ['Запросы сегодня', data.todayRequests], ['Диалоги', data.totalConversations]]) {
+            const card = document.createElement('div');
+            card.className = 'admin-stat';
+            const caption = document.createElement('span');
+            caption.textContent = label;
+            const number = document.createElement('strong');
+            number.textContent = value;
+            card.append(caption, number);
+            stats.append(card);
+        }
+        users.replaceChildren();
+        for (const user of data.users) {
+            const row = document.createElement('div');
+            row.className = 'admin-user-row';
+            const identity = document.createElement('div');
+            const name = document.createElement('strong');
+            name.textContent = user.name;
+            const date = document.createElement('small');
+            date.textContent = user.lastRequestAt ? `Последний запрос: ${new Date(user.lastRequestAt).toLocaleString('ru-RU')}` : 'Запросов пока нет';
+            identity.append(name, date);
+            const count = document.createElement('span');
+            count.className = 'admin-user-count';
+            count.textContent = `${user.requestCount} запросов`;
+            row.append(identity, count);
+            users.append(row);
+        }
+    } catch (error) {
+        users.textContent = error.message || 'Не удалось загрузить статистику.';
+    } finally { stats.removeAttribute('aria-busy'); }
+};
+document.querySelector('#admin-close').onclick = () => adminDialog.close();
+adminDialog.addEventListener('click', event => { if (event.target === adminDialog) adminDialog.close(); });
 promptBox.addEventListener('input', updateSendButton);
 stopButton.onclick = () => controller?.abort();
 document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => {

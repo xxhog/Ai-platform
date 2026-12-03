@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<DocumentTextExtractor>();
+builder.Services.AddSingleton<UsageStore>();
 builder.Services.AddHttpClient<OpenRouterService>();
 
 var app = builder.Build();
@@ -30,6 +31,8 @@ app.UseAuthorization();
 
 app.MapRazorPages();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "ai-platform-api" }));
+app.MapGet("/api/admin/usage", async (UsageStore usage, ConversationStore store, CancellationToken token) =>
+    Results.Ok(await usage.GetDashboardAsync(store, token)));
 var conversations = app.MapGroup("/api/conversations");
 conversations.MapGet("/", async (ConversationStore store, CancellationToken token) =>
     Results.Ok(await store.ListAsync(token)));
@@ -58,7 +61,7 @@ conversations.MapPost("/{id}/messages", async (string id, CreateMessageRequest r
         ? Results.Ok(item)
         : Results.NotFound();
 });
-conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest request, ConversationStore store, OpenRouterService openRouter, HttpContext context) =>
+conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest request, ConversationStore store, OpenRouterService openRouter, UsageStore usage, HttpContext context) =>
 {
     if (string.IsNullOrWhiteSpace(request.Content) || request.Content.Length > 20000)
         return Results.BadRequest(new { error = "Сообщение должно содержать от 1 до 20 000 символов." });
@@ -67,6 +70,7 @@ conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest reque
 
     var conversation = await store.AddMessageAsync(id, request.Content, cancellationToken: context.RequestAborted);
     if (conversation is null) return Results.NotFound();
+    await usage.RecordRequestAsync(context.RequestAborted);
     context.Response.ContentType = "text/event-stream; charset=utf-8";
     context.Response.Headers.CacheControl = "no-cache";
     var modelMessages = conversation.Messages.ToList();
