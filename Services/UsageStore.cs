@@ -17,13 +17,46 @@ public sealed class UsageStore
         _filePath = Path.Combine(dataDirectory, "usage.json");
     }
 
-    public async Task<LocalUser> RecordRequestAsync(CancellationToken cancellationToken = default)
+    public async Task EnsureUserAsync(string userId, string name, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var data = await ReadAsync(cancellationToken);
-            var user = GetOrCreateUser(data);
+            GetOrCreateUser(data, userId, name);
+            await WriteAsync(data, cancellationToken);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ClaimLegacyUserAsync(string userId, string name, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var data = await ReadAsync(cancellationToken);
+            var legacy = data.Users.FirstOrDefault(item => item.Id == CurrentUserId);
+            var user = GetOrCreateUser(data, userId, name);
+            if (legacy is not null && legacy.Id != userId)
+            {
+                user.RequestCount += legacy.RequestCount;
+                if (legacy.RequestDay.Date == DateTime.UtcNow.Date)
+                    user.RequestsToday += legacy.RequestsToday;
+                user.LastRequestAt = user.LastRequestAt > legacy.LastRequestAt ? user.LastRequestAt : legacy.LastRequestAt;
+                data.Users.Remove(legacy);
+            }
+            await WriteAsync(data, cancellationToken);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<LocalUser> RecordRequestAsync(string userId, string name, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var data = await ReadAsync(cancellationToken);
+            var user = GetOrCreateUser(data, userId, name);
             if (user.RequestDay.Date != DateTime.UtcNow.Date)
             {
                 user.RequestDay = DateTime.UtcNow.Date;
@@ -44,7 +77,6 @@ public sealed class UsageStore
         try
         {
             var data = await ReadAsync(cancellationToken);
-            var user = GetOrCreateUser(data);
             await WriteAsync(data, cancellationToken);
             var conversationList = await conversations.ListAsync(cancellationToken);
             return new
@@ -62,7 +94,6 @@ public sealed class UsageStore
                 totalRequests = data.Users.Sum(item => item.RequestCount),
                 todayRequests = data.Users.Sum(item => item.RequestDay.Date == DateTime.UtcNow.Date ? item.RequestsToday : 0),
                 totalConversations = conversationList.Count,
-                currentUserId = user.Id
             };
         }
         finally { _gate.Release(); }
@@ -83,11 +114,11 @@ public sealed class UsageStore
         File.Move(temporaryPath, _filePath, true);
     }
 
-    private static LocalUser GetOrCreateUser(UsageData data)
+    private static LocalUser GetOrCreateUser(UsageData data, string userId, string name)
     {
-        var user = data.Users.FirstOrDefault(item => item.Id == CurrentUserId);
+        var user = data.Users.FirstOrDefault(item => item.Id == userId);
         if (user is not null) return user;
-        user = new LocalUser();
+        user = new LocalUser { Id = userId, Name = name };
         data.Users.Add(user);
         return user;
     }

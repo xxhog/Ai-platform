@@ -10,7 +10,7 @@
         <button class="new-chat" id="new-chat" type="button"><span>＋</span> Новый диалог</button>
         <div class="side-label">Недавние</div>
         <div class="history-list" id="history-list"><p class="empty-history">Здесь появятся ваши диалоги</p></div>
-        <div class="sidebar-bottom"><div class="avatar">У</div><div><strong>Учебный аккаунт</strong><small>Локальная версия</small></div><span class="more">···</span></div>
+        <div class="sidebar-bottom"><div class="avatar" id="avatar">У</div><div class="account-caption"><strong id="account-name">Пользователь</strong><small>Аккаунт Vektor</small></div><button class="logout-button" id="logout" type="button">Выйти</button></div>
     </aside>
     <section class="workspace">
         <header class="topbar"><span class="model-picker">Vektor <span class="chevron">⌄</span></span><button class="top-action" id="open-admin" type="button">Статистика</button></header>
@@ -55,6 +55,11 @@
     <h3 class="admin-users-title">Пользователи</h3>
     <div class="admin-user-list" id="admin-user-list"><p class="dialog-copy">Загружаем статистику…</p></div>
 </dialog>
+<dialog class="auth-dialog" id="auth-dialog" aria-labelledby="auth-title">
+    <p class="dialog-eyebrow">VEKTOR</p><h2 id="auth-title">Войдите в аккаунт</h2><p class="dialog-copy" id="auth-copy">Чтобы открыть свои диалоги, войдите или создайте аккаунт.</p>
+    <form id="auth-form"><label class="dialog-label" for="auth-name">Имя пользователя</label><input class="dialog-input" id="auth-name" type="text" minlength="3" maxlength="32" autocomplete="username" required /><label class="dialog-label auth-password-label" for="auth-password">Пароль</label><input class="dialog-input" id="auth-password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required /><p class="dialog-error" id="auth-error" role="alert" hidden></p><button class="dialog-confirm auth-submit" id="auth-submit" type="submit">Войти</button></form>
+    <button class="auth-switch" id="auth-switch" type="button">Создать аккаунт</button>
+</dialog>
 @section Scripts {
 <script>
 const promptBox = document.querySelector('#prompt');
@@ -71,6 +76,7 @@ let activeConversationId = null;
 let controller = null;
 let navigating = false;
 let attachedFileName = '';
+let authMode = 'login';
 
 const api = async (url, options = {}) => {
     const response = await fetch(url, {
@@ -81,7 +87,7 @@ const api = async (url, options = {}) => {
         let message = 'Не удалось выполнить действие.';
         try {
             const problem = await response.json();
-            message = problem.detail || problem.title || problem.error || message;
+            message = problem.detail || problem.title || problem.error || (response.status === 401 ? 'Войдите в аккаунт, чтобы продолжить.' : message);
         } catch { }
         throw new Error(message);
     }
@@ -313,6 +319,48 @@ document.querySelector('#open-admin').onclick = async () => {
 };
 document.querySelector('#admin-close').onclick = () => adminDialog.close();
 adminDialog.addEventListener('click', event => { if (event.target === adminDialog) adminDialog.close(); });
+const authDialog = document.querySelector('#auth-dialog');
+const authForm = document.querySelector('#auth-form');
+const authError = document.querySelector('#auth-error');
+const setAuthMode = mode => {
+    authMode = mode;
+    document.querySelector('#auth-title').textContent = mode === 'login' ? 'Войдите в аккаунт' : 'Создайте аккаунт';
+    document.querySelector('#auth-copy').textContent = mode === 'login' ? 'Чтобы открыть свои диалоги, войдите в аккаунт.' : 'Имя будет видно только вам. Пароль должен содержать не менее 8 символов.';
+    document.querySelector('#auth-submit').textContent = mode === 'login' ? 'Войти' : 'Зарегистрироваться';
+    document.querySelector('#auth-switch').textContent = mode === 'login' ? 'Создать аккаунт' : 'У меня уже есть аккаунт';
+    document.querySelector('#auth-password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+    authError.hidden = true;
+};
+const showApplication = user => {
+    document.querySelector('#account-name').textContent = user.name;
+    document.querySelector('#avatar').textContent = [...user.name][0].toLocaleUpperCase('ru-RU');
+    document.querySelector('#open-admin').hidden = !user.isAdmin;
+    authDialog.close();
+    refreshHistory().catch(error => alert(error.message));
+};
+document.querySelector('#auth-switch').onclick = () => setAuthMode(authMode === 'login' ? 'register' : 'login');
+authForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = document.querySelector('#auth-submit');
+    submit.disabled = true;
+    authError.hidden = true;
+    try {
+        const user = await api(`/api/account/${authMode}`, { method: 'POST', body: JSON.stringify({ name: document.querySelector('#auth-name').value.trim(), password: document.querySelector('#auth-password').value }) });
+        document.querySelector('#auth-password').value = '';
+        showApplication(user);
+    } catch (error) {
+        authError.textContent = error.message || 'Не удалось войти.';
+        authError.hidden = false;
+    } finally { submit.disabled = false; }
+});
+document.querySelector('#logout').onclick = async () => {
+    await api('/api/account/logout', { method: 'POST' });
+    activeConversationId = null;
+    showMessages([]);
+    historyList.replaceChildren();
+    setAuthMode('login');
+    authDialog.showModal();
+};
 promptBox.addEventListener('input', updateSendButton);
 stopButton.onclick = () => controller?.abort();
 document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => {
@@ -407,8 +455,6 @@ form.addEventListener('submit', async event => {
 });
 
 updateDocumentLabel();
-refreshHistory().catch(() => {
-    historyList.innerHTML = '<p class="empty-history">Не удалось загрузить историю</p>';
-});
+api('/api/account/me').then(showApplication).catch(() => { setAuthMode('login'); authDialog.showModal(); });
 </script>
 }

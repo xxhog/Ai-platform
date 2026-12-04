@@ -2,6 +2,8 @@ using ai.Models;
 using ai.Services;
 using System.Text.Json;
 using System.Text;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,7 +12,20 @@ builder.Services.AddRazorPages();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<DocumentTextExtractor>();
 builder.Services.AddSingleton<UsageStore>();
+builder.Services.AddSingleton<AccountStore>();
 builder.Services.AddHttpClient<OpenRouterService>();
+builder.Services.AddAuthentication("VektorCookie").AddCookie("VektorCookie", options =>
+{
+    options.Cookie.Name = "Vektor.Session";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.ExpireTimeSpan = TimeSpan.FromDays(14);
+    options.SlidingExpiration = true;
+    options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
+    options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+});
+builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
@@ -27,20 +42,46 @@ app.UseStaticFiles();
 
 app.UseRouting();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapRazorPages();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "ai-platform-api" }));
-app.MapGet("/api/admin/usage", async (UsageStore usage, ConversationStore store, CancellationToken token) =>
-    Results.Ok(await usage.GetDashboardAsync(store, token)));
-var conversations = app.MapGroup("/api/conversations");
-conversations.MapGet("/", async (ConversationStore store, CancellationToken token) =>
-    Results.Ok(await store.ListAsync(token)));
-conversations.MapPost("/", async (ConversationStore store, CancellationToken token) =>
-    Results.Ok(await store.CreateAsync(token)));
-conversations.MapGet("/{id}", async (string id, ConversationStore store, CancellationToken token) =>
+var accounts = app.MapGroup("/api/account");
+accounts.MapPost("/register", async (AccountRequest request, AccountStore accountStore, ConversationStore conversations, UsageStore usage, HttpContext context) =>
 {
-    var item = await store.GetAsync(id, token);
+    var name = request.Name?.Trim() ?? "";
+    if (name.Length is < 3 or > 32 || !name.All(character => char.IsLetterOrDigit(character) || character is '_' or '-'))
+        return Results.BadRequest(new { error = "Имя должно содержать 3–32 буквы, цифры, дефис или подчёркивание." });
+    if (request.Password is null || request.Password.Length < 8 || request.Password.Length > 128)
+        return Results.BadRequest(new { error = "Пароль должен содержать от 8 до 128 символов." });
+    var user = await accountStore.RegisterAsync(name, request.Password, context.RequestAborted);
+    if (user is null) return Results.Conflict(new { error = "Это имя уже занято." });
+    if (user.IsAdmin) await conversations.ClaimLegacyConversationsAsync(user.Id, context.RequestAborted);
+    if (user.IsAdmin) await usage.ClaimLegacyUserAsync(user.Id, user.Name, context.RequestAborted);
+    else await usage.EnsureUserAsync(user.Id, user.Name, context.RequestAborted);
+    await context.SignInAsync("VektorCookie", AccountStore.CreatePrincipal(user));
+    return Results.Ok(new { id = user.Id, name = user.Name, isAdmin = user.IsAdmin });
+}).AllowAnonymous();
+accounts.MapPost("/login", async (AccountRequest request, AccountStore accountStore, HttpContext context) =>
+{
+    var user = await accountStore.SignInAsync(request.Name?.Trim() ?? "", request.Password ?? "", context.RequestAborted);
+    if (user is null) return Results.Unauthorized();
+    await context.SignInAsync("VektorCookie", AccountStore.CreatePrincipal(user));
+    return Results.Ok(new { id = user.Id, name = user.Name, isAdmin = user.IsAdmin });
+}).AllowAnonymous();
+accounts.MapPost("/logout", async (HttpContext context) => { await context.SignOutAsync("VektorCookie"); return Results.NoContent(); });
+accounts.MapGet("/me", (ClaimsPrincipal user) => Results.Ok(new { id = user.FindFirstValue(ClaimTypes.NameIdentifier), name = user.Identity?.Name, isAdmin = user.IsInRole("Admin") }));
+app.MapGet("/api/admin/usage", async (UsageStore usage, ConversationStore store, CancellationToken token) =>
+    Results.Ok(await usage.GetDashboardAsync(store, token))).RequireAuthorization(policy => policy.RequireRole("Admin"));
+var conversations = app.MapGroup("/api/conversations").RequireAuthorization();
+conversations.MapGet("/", async (ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
+    Results.Ok(await store.ListAsync(token, user.FindFirstValue(ClaimTypes.NameIdentifier))));
+conversations.MapPost("/", async (ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
+    Results.Ok(await store.CreateAsync(token, user.FindFirstValue(ClaimTypes.NameIdentifier))));
+conversations.MapGet("/{id}", async (string id, ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
+{
+    var item = await store.GetAsync(id, token, user.FindFirstValue(ClaimTypes.NameIdentifier));
     return item is null
         ? Results.NotFound()
         : Results.Ok(new
@@ -53,24 +94,25 @@ conversations.MapGet("/{id}", async (string id, ConversationStore store, Cancell
             item.DocumentFileName
         });
 });
-conversations.MapPost("/{id}/messages", async (string id, CreateMessageRequest request, ConversationStore store, CancellationToken token) =>
+conversations.MapPost("/{id}/messages", async (string id, CreateMessageRequest request, ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
 {
     if (string.IsNullOrWhiteSpace(request.Content) || request.Content.Length > 20000)
         return Results.BadRequest(new { error = "Сообщение должно содержать от 1 до 20 000 символов." });
-    return await store.AddMessageAsync(id, request.Content, cancellationToken: token) is { } item
+    return await store.AddMessageAsync(id, request.Content, cancellationToken: token, userId: user.FindFirstValue(ClaimTypes.NameIdentifier)) is { } item
         ? Results.Ok(item)
         : Results.NotFound();
 });
-conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest request, ConversationStore store, OpenRouterService openRouter, UsageStore usage, HttpContext context) =>
+conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest request, ConversationStore store, OpenRouterService openRouter, UsageStore usage, ClaimsPrincipal user, HttpContext context) =>
 {
     if (string.IsNullOrWhiteSpace(request.Content) || request.Content.Length > 20000)
         return Results.BadRequest(new { error = "Сообщение должно содержать от 1 до 20 000 символов." });
     if (!openRouter.IsConfigured)
         return Results.Problem("OpenRouter пока не настроен. Добавьте ключ API и ID модели в локальные настройки приложения.", statusCode: 503);
 
-    var conversation = await store.AddMessageAsync(id, request.Content, cancellationToken: context.RequestAborted);
+    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+    var conversation = await store.AddMessageAsync(id, request.Content, cancellationToken: context.RequestAborted, userId: userId);
     if (conversation is null) return Results.NotFound();
-    await usage.RecordRequestAsync(context.RequestAborted);
+    await usage.RecordRequestAsync(userId!, user.Identity?.Name ?? "Пользователь", context.RequestAborted);
     context.Response.ContentType = "text/event-stream; charset=utf-8";
     context.Response.Headers.CacheControl = "no-cache";
     var modelMessages = conversation.Messages.ToList();
@@ -93,14 +135,14 @@ conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest reque
             await context.Response.Body.FlushAsync(context.RequestAborted);
         }, context.RequestAborted);
         if (!string.IsNullOrWhiteSpace(answer))
-            await store.AddMessageAsync(id, answer, "assistant", context.RequestAborted);
+            await store.AddMessageAsync(id, answer, "assistant", context.RequestAborted, userId);
         await context.Response.WriteAsync("data: [DONE]\n\n", context.RequestAborted);
         await context.Response.Body.FlushAsync(context.RequestAborted);
     }
     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
     {
         if (answerBuffer.Length > 0)
-            await store.AddMessageAsync(id, answerBuffer.ToString(), "assistant", CancellationToken.None);
+            await store.AddMessageAsync(id, answerBuffer.ToString(), "assistant", CancellationToken.None, userId);
     }
     catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or JsonException)
     {
@@ -110,20 +152,21 @@ conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest reque
     }
     return Results.Empty;
 });
-conversations.MapPost("/{id}/documents", async (string id, IFormFile? file, ConversationStore store, DocumentTextExtractor extractor, CancellationToken token) =>
+conversations.MapPost("/{id}/documents", async (string id, IFormFile? file, ConversationStore store, DocumentTextExtractor extractor, ClaimsPrincipal user, CancellationToken token) =>
 {
     if (file is null || file.Length == 0)
         return Results.BadRequest(new { error = "Выберите файл для загрузки." });
     if (file.Length > DocumentTextExtractor.MaxFileBytes)
         return Results.BadRequest(new { error = "Размер файла не должен превышать 8 МБ." });
-    if (await store.GetAsync(id, token) is null)
+    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+    if (await store.GetAsync(id, token, userId) is null)
         return Results.NotFound();
 
     try
     {
         await using var stream = file.OpenReadStream();
         var text = await extractor.ExtractAsync(stream, file.FileName, token);
-        var saved = await store.SetDocumentAsync(id, file.FileName, text, token);
+        var saved = await store.SetDocumentAsync(id, file.FileName, text, token, userId);
         return saved is null
             ? Results.NotFound()
             : Results.Ok(new { fileName = saved.DocumentFileName, characterCount = text.Length });
@@ -135,13 +178,13 @@ conversations.MapPost("/{id}/documents", async (string id, IFormFile? file, Conv
 })
     .DisableAntiforgery()
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(DocumentTextExtractor.MaxFileBytes + 1024 * 1024));
-conversations.MapPut("/{id}", async (string id, RenameConversationRequest request, ConversationStore store, CancellationToken token) =>
+conversations.MapPut("/{id}", async (string id, RenameConversationRequest request, ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
 {
     if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 80)
         return Results.BadRequest(new { error = "Название должно содержать от 1 до 80 символов." });
-    return await store.RenameAsync(id, request.Title, token) ? Results.NoContent() : Results.NotFound();
+    return await store.RenameAsync(id, request.Title, token, user.FindFirstValue(ClaimTypes.NameIdentifier)) ? Results.NoContent() : Results.NotFound();
 });
-conversations.MapDelete("/{id}", async (string id, ConversationStore store, CancellationToken token) =>
-    await store.DeleteAsync(id, token) ? Results.NoContent() : Results.NotFound());
+conversations.MapDelete("/{id}", async (string id, ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
+    await store.DeleteAsync(id, token, user.FindFirstValue(ClaimTypes.NameIdentifier)) ? Results.NoContent() : Results.NotFound());
 
 app.Run();

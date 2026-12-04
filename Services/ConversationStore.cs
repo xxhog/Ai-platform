@@ -16,12 +16,13 @@ public sealed class ConversationStore
         _filePath = Path.Combine(dataDirectory, "conversations.json");
     }
 
-    public async Task<IReadOnlyList<Conversation>> ListAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Conversation>> ListAsync(CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             return (await ReadAsync(cancellationToken))
+                .Where(item => userId is null ? true : item.UserId == userId)
                 .OrderByDescending(item => item.UpdatedAt)
                 .Select(Summary)
                 .ToList();
@@ -29,13 +30,13 @@ public sealed class ConversationStore
         finally { _gate.Release(); }
     }
 
-    public async Task<Conversation> CreateAsync(CancellationToken cancellationToken = default)
+    public async Task<Conversation> CreateAsync(CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var items = await ReadAsync(cancellationToken);
-            var conversation = new Conversation();
+            var conversation = new Conversation { UserId = userId };
             items.Add(conversation);
             await WriteAsync(items, cancellationToken);
             return conversation;
@@ -43,20 +44,20 @@ public sealed class ConversationStore
         finally { _gate.Release(); }
     }
 
-    public async Task<Conversation?> GetAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<Conversation?> GetAsync(string id, CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
-        try { return (await ReadAsync(cancellationToken)).FirstOrDefault(item => item.Id == id); }
+        try { return (await ReadAsync(cancellationToken)).FirstOrDefault(item => item.Id == id && (userId is null || item.UserId == userId)); }
         finally { _gate.Release(); }
     }
 
-    public async Task<Conversation?> AddMessageAsync(string id, string content, string role = "user", CancellationToken cancellationToken = default)
+    public async Task<Conversation?> AddMessageAsync(string id, string content, string role = "user", CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var items = await ReadAsync(cancellationToken);
-            var conversation = items.FirstOrDefault(item => item.Id == id);
+            var conversation = items.FirstOrDefault(item => item.Id == id && (userId is null || item.UserId == userId));
             if (conversation is null) return null;
             var firstMessage = conversation.Messages.Count == 0;
             conversation.Messages.Add(new ChatMessage { Role = role, Content = content.Trim() });
@@ -69,13 +70,13 @@ public sealed class ConversationStore
         finally { _gate.Release(); }
     }
 
-    public async Task<Conversation?> SetDocumentAsync(string id, string fileName, string text, CancellationToken cancellationToken = default)
+    public async Task<Conversation?> SetDocumentAsync(string id, string fileName, string text, CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var items = await ReadAsync(cancellationToken);
-            var conversation = items.FirstOrDefault(item => item.Id == id);
+            var conversation = items.FirstOrDefault(item => item.Id == id && (userId is null || item.UserId == userId));
             if (conversation is null) return null;
             conversation.DocumentFileName = Path.GetFileName(fileName);
             conversation.DocumentText = text;
@@ -85,13 +86,13 @@ public sealed class ConversationStore
         }
         finally { _gate.Release(); }
     }
-    public async Task<bool> RenameAsync(string id, string title, CancellationToken cancellationToken = default)
+    public async Task<bool> RenameAsync(string id, string title, CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var items = await ReadAsync(cancellationToken);
-            var conversation = items.FirstOrDefault(item => item.Id == id);
+            var conversation = items.FirstOrDefault(item => item.Id == id && (userId is null || item.UserId == userId));
             if (conversation is null) return false;
             conversation.Title = title.Trim();
             conversation.UpdatedAt = DateTime.UtcNow;
@@ -101,15 +102,32 @@ public sealed class ConversationStore
         finally { _gate.Release(); }
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteAsync(string id, CancellationToken cancellationToken = default, string? userId = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var items = await ReadAsync(cancellationToken);
-            var removed = items.RemoveAll(item => item.Id == id) > 0;
+            var removed = items.RemoveAll(item => item.Id == id && (userId is null || item.UserId == userId)) > 0;
             if (removed) await WriteAsync(items, cancellationToken);
             return removed;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ClaimLegacyConversationsAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var items = await ReadAsync(cancellationToken);
+            var changed = false;
+            foreach (var item in items.Where(item => string.IsNullOrEmpty(item.UserId)))
+            {
+                item.UserId = userId;
+                changed = true;
+            }
+            if (changed) await WriteAsync(items, cancellationToken);
         }
         finally { _gate.Release(); }
     }
