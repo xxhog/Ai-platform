@@ -108,6 +108,18 @@ conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest reque
         return Results.BadRequest(new { error = "Сообщение должно содержать от 1 до 20 000 символов." });
     if (!openRouter.IsConfigured)
         return Results.Problem("OpenRouter пока не настроен. Добавьте ключ API и ID модели в локальные настройки приложения.", statusCode: 503);
+    var mode = request.Mode?.Trim().ToLowerInvariant() ?? "chat";
+    var toolInstruction = mode switch
+    {
+        "chat" => null,
+        "translate" => "Переведи текст пользователя на указанный язык. Если язык не указан, уточни его. Сохраняй смысл, форматирование и имена собственные.",
+        "proofread" => "Исправь орфографию, пунктуацию и грамматику текста пользователя. Сохрани смысл и стиль. По умолчанию верни только исправленный текст.",
+        "code-generate" => "Помоги написать код по задаче пользователя. Дай готовый пример кода, укажи язык и кратко объясни важные решения. Если требований не хватает, уточни их.",
+        "code-explain" => "Объясни предоставленный пользователем код простыми словами: назначение, основные части и ход выполнения. При необходимости отметь возможные ошибки.",
+        "document" => "Отвечай на вопрос по приложенному документу. Если документ не прикреплён или в нём нет ответа, скажи об этом прямо.",
+        _ => ""
+    };
+    if (toolInstruction == "") return Results.BadRequest(new { error = "Выберите доступный режим работы." });
 
     var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
     var conversation = await store.AddMessageAsync(id, request.Content, cancellationToken: context.RequestAborted, userId: userId);
@@ -116,6 +128,8 @@ conversations.MapPost("/{id}/chat", async (string id, CreateMessageRequest reque
     context.Response.ContentType = "text/event-stream; charset=utf-8";
     context.Response.Headers.CacheControl = "no-cache";
     var modelMessages = conversation.Messages.ToList();
+    if (toolInstruction is not null)
+        modelMessages.Insert(0, new ChatMessage { Role = "system", Content = toolInstruction });
     if (!string.IsNullOrWhiteSpace(conversation.DocumentText))
     {
         modelMessages.Insert(0, new ChatMessage

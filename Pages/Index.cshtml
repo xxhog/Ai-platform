@@ -20,15 +20,17 @@
                 <p class="welcome-copy">Задайте вопрос, загрузите документ или выберите подсказку ниже.</p>
                 <div class="suggestions">
                     <button class="suggestion" type="button" data-prompt="Объясни тему простыми словами и приведи пример"><span class="suggestion-icon">✦</span><span><strong>Объясни сложную тему</strong><small>Простыми словами и с примерами</small></span><span class="suggestion-arrow">↗</span></button>
-                    <button class="suggestion" type="button" data-prompt="Переведи этот текст на английский язык"><span class="suggestion-icon">文</span><span><strong>Переведи текст</strong><small>На другой язык за секунды</small></span><span class="suggestion-arrow">↗</span></button>
-                    <button class="suggestion" type="button" data-prompt="Объясни, как работает этот фрагмент кода"><span class="suggestion-icon">⌘</span><span><strong>Помоги с кодом</strong><small>Разберёмся вместе, шаг за шагом</small></span><span class="suggestion-arrow">↗</span></button>
-                    <button class="suggestion" type="button" data-prompt="Я хочу задать вопрос по документу"><span class="suggestion-icon">▤</span><span><strong>Разбери документ</strong><small>Загрузи файл и задай вопрос</small></span><span class="suggestion-arrow">↗</span></button>
+                    <button class="suggestion" type="button" data-mode="translate" data-prompt="Вставьте текст и укажите язык перевода"><span class="suggestion-icon">文</span><span><strong>Перевести текст</strong><small>На нужный язык</small></span><span class="suggestion-arrow">↗</span></button>
+                    <button class="suggestion" type="button" data-mode="proofread" data-prompt="Вставьте текст, который нужно исправить"><span class="suggestion-icon">✎</span><span><strong>Исправить текст</strong><small>Орфография и пунктуация</small></span><span class="suggestion-arrow">↗</span></button>
+                    <button class="suggestion" type="button" data-mode="code-generate" data-prompt="Опишите, какой код нужно написать"><span class="suggestion-icon">⌘</span><span><strong>Написать код</strong><small>По описанию задачи</small></span><span class="suggestion-arrow">↗</span></button>
+                    <button class="suggestion" type="button" data-mode="code-explain" data-prompt="Вставьте код, который нужно объяснить"><span class="suggestion-icon">{ }</span><span><strong>Объяснить код</strong><small>Разберём по шагам</small></span><span class="suggestion-arrow">↗</span></button>
+                    <button class="suggestion" type="button" data-mode="document" data-prompt="Задайте вопрос по загруженному документу"><span class="suggestion-icon">▤</span><span><strong>Разобрать документ</strong><small>Загрузите файл и спросите</small></span><span class="suggestion-arrow">↗</span></button>
                 </div>
             </section>
             <section class="messages" id="messages" aria-live="polite"></section>
         </main>
         <div class="composer-wrap">
-            <form class="composer" id="chat-form"><textarea id="prompt" rows="2" placeholder="Напишите сообщение..." aria-label="Сообщение"></textarea>
+            <form class="composer" id="chat-form"><div class="composer-mode"><label for="tool-mode">Режим</label><select id="tool-mode" aria-label="Режим работы"><option value="chat">Обычный чат</option><option value="translate">Перевод</option><option value="proofread">Исправить текст</option><option value="code-generate">Написать код</option><option value="code-explain">Объяснить код</option><option value="document">Вопрос по документу</option></select></div><textarea id="prompt" rows="2" placeholder="Напишите сообщение..." aria-label="Сообщение"></textarea>
                 <div class="composer-actions"><div class="composer-tools"><label class="tool-button" for="document">＋<span class="visually-hidden">Добавить документ</span></label><input id="document" class="visually-hidden" type="file" accept=".pdf,.docx,.txt" /><span class="tool-divider"></span><span class="context-label" id="file-name" aria-live="polite">Спросить что угодно</span></div><div class="send-actions"><button class="stop-button" id="stop-generation" type="button" hidden>Остановить</button><button class="send-button" id="send" type="submit" aria-label="Отправить сообщение" disabled>↑</button></div></div>
             </form><p class="disclaimer">AI может допускать ошибки. Проверяйте важную информацию.</p>
         </div>
@@ -69,6 +71,7 @@ const form = document.querySelector('#chat-form');
 const messages = document.querySelector('#messages');
 const fileInput = document.querySelector('#document');
 const fileNameLabel = document.querySelector('#file-name');
+const toolMode = document.querySelector('#tool-mode');
 const historyList = document.querySelector('#history-list');
 const maxDocumentBytes = 8 * 1024 * 1024;
 const adminDialog = document.querySelector('#admin-dialog');
@@ -364,6 +367,7 @@ document.querySelector('#logout').onclick = async () => {
 promptBox.addEventListener('input', updateSendButton);
 stopButton.onclick = () => controller?.abort();
 document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.mode) toolMode.value = button.dataset.mode;
     promptBox.value = button.dataset.prompt;
     promptBox.dispatchEvent(new Event('input'));
     promptBox.focus();
@@ -409,7 +413,7 @@ form.addEventListener('submit', async event => {
         const response = await fetch(`/api/conversations/${conversationId}/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content }),
+            body: JSON.stringify({ content, mode: toolMode.value }),
             signal: controller.signal
         });
         if (!response.ok) throw new Error(await responseError(response, 'Не удалось получить ответ.'));

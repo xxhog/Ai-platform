@@ -20,5 +20,5 @@ public sealed class ChatMessage
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public sealed record CreateMessageRequest(string Content);
+public sealed record CreateMessageRequest(string Content, string? Mode = null);
 public sealed record RenameConversationRequest(string Title);
