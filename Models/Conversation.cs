@@ -18,6 +18,7 @@ public sealed class ChatMessage
     public string Role { get; set; } = "user";
     public string Content { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string ConversationId { get; set; } = "";
 }
 
 public sealed record CreateMessageRequest(string Content, string? Mode = null);

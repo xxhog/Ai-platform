@@ -4,15 +4,21 @@ using System.Text.Json;
 using System.Text;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using ai.Data;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorPages();
-builder.Services.AddSingleton<ConversationStore>();
+var dataDirectory = Path.Combine(builder.Environment.ContentRootPath, "data");
+Directory.CreateDirectory(dataDirectory);
+builder.Services.AddDbContext<VektorDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(dataDirectory, "vektor.db")}"));
+builder.Services.AddScoped<ConversationStore>();
 builder.Services.AddSingleton<DocumentTextExtractor>();
-builder.Services.AddSingleton<UsageStore>();
-builder.Services.AddSingleton<AccountStore>();
+builder.Services.AddScoped<UsageStore>();
+builder.Services.AddScoped<AccountStore>();
+builder.Services.AddScoped<LegacyDataImporter>();
 builder.Services.AddHttpClient<OpenRouterService>();
 builder.Services.AddAuthentication("VektorCookie").AddCookie("VektorCookie", options =>
 {
@@ -28,6 +34,12 @@ builder.Services.AddAuthentication("VektorCookie").AddCookie("VektorCookie", opt
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<VektorDbContext>();
+    await db.Database.EnsureCreatedAsync();
+    await scope.ServiceProvider.GetRequiredService<LegacyDataImporter>().ImportAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -72,8 +84,8 @@ accounts.MapPost("/login", async (AccountRequest request, AccountStore accountSt
 }).AllowAnonymous();
 accounts.MapPost("/logout", async (HttpContext context) => { await context.SignOutAsync("VektorCookie"); return Results.NoContent(); });
 accounts.MapGet("/me", (ClaimsPrincipal user) => Results.Ok(new { id = user.FindFirstValue(ClaimTypes.NameIdentifier), name = user.Identity?.Name, isAdmin = user.IsInRole("Admin") }));
-app.MapGet("/api/admin/usage", async (UsageStore usage, ConversationStore store, CancellationToken token) =>
-    Results.Ok(await usage.GetDashboardAsync(store, token))).RequireAuthorization(policy => policy.RequireRole("Admin"));
+app.MapGet("/api/admin/usage", async (UsageStore usage, CancellationToken token) =>
+    Results.Ok(await usage.GetDashboardAsync(token))).RequireAuthorization(policy => policy.RequireRole("Admin"));
 var conversations = app.MapGroup("/api/conversations").RequireAuthorization();
 conversations.MapGet("/", async (ConversationStore store, ClaimsPrincipal user, CancellationToken token) =>
     Results.Ok(await store.ListAsync(token, user.FindFirstValue(ClaimTypes.NameIdentifier))));
