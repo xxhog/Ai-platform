@@ -1,7 +1,8 @@
 node_modules/
 dist/
 .env
-data/
+data/*
+!data/VektorDbContext.cs
 *.sqlite
 *.sqlite-*
 bin/
