@@ -80,7 +80,7 @@ public sealed class ConversationStore(VektorDbContext db)
 
     public async Task ClaimLegacyConversationsAsync(string userId, CancellationToken cancellationToken = default)
     {
-        var legacy = await db.Conversations.Where(item => item.UserId == null).ToListAsync(cancellationToken);
+        var legacy = await db.Conversations.Where(item => item.UserId == null || item.UserId == UsageStore.CurrentUserId).ToListAsync(cancellationToken);
         foreach (var conversation in legacy) conversation.UserId = userId;
         if (legacy.Count > 0) await db.SaveChangesAsync(cancellationToken);
     }

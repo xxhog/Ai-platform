@@ -39,6 +39,13 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<VektorDbContext>();
     await db.Database.EnsureCreatedAsync();
     await scope.ServiceProvider.GetRequiredService<LegacyDataImporter>().ImportAsync();
+    var admin = await scope.ServiceProvider.GetRequiredService<AccountStore>().EnsureBootstrapAdminAsync(
+        builder.Configuration["BootstrapAdmin:Name"], builder.Configuration["BootstrapAdmin:Password"]);
+    if (admin is not null)
+    {
+        await scope.ServiceProvider.GetRequiredService<ConversationStore>().ClaimLegacyConversationsAsync(admin.Id);
+        await scope.ServiceProvider.GetRequiredService<UsageStore>().ClaimLegacyUserAsync(admin.Id, admin.Name);
+    }
 }
 
 // Configure the HTTP request pipeline.
@@ -60,7 +67,7 @@ app.UseAuthorization();
 app.MapRazorPages();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "ai-platform-api" }));
 var accounts = app.MapGroup("/api/account");
-accounts.MapPost("/register", async (AccountRequest request, AccountStore accountStore, ConversationStore conversations, UsageStore usage, HttpContext context) =>
+accounts.MapPost("/register", async (AccountRequest request, AccountStore accountStore, HttpContext context) =>
 {
     var name = request.Name?.Trim() ?? "";
     if (name.Length is < 3 or > 32 || !name.All(character => char.IsLetterOrDigit(character) || character is '_' or '-'))
@@ -69,9 +76,6 @@ accounts.MapPost("/register", async (AccountRequest request, AccountStore accoun
         return Results.BadRequest(new { error = "Пароль должен содержать от 8 до 128 символов." });
     var user = await accountStore.RegisterAsync(name, request.Password, context.RequestAborted);
     if (user is null) return Results.Conflict(new { error = "Это имя уже занято." });
-    if (user.IsAdmin) await conversations.ClaimLegacyConversationsAsync(user.Id, context.RequestAborted);
-    if (user.IsAdmin) await usage.ClaimLegacyUserAsync(user.Id, user.Name, context.RequestAborted);
-    else await usage.EnsureUserAsync(user.Id, user.Name, context.RequestAborted);
     await context.SignInAsync("VektorCookie", AccountStore.CreatePrincipal(user));
     return Results.Ok(new { id = user.Id, name = user.Name, isAdmin = user.IsAdmin });
 }).AllowAnonymous();

@@ -5,15 +5,17 @@
 }
 
 <div class="app-shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
         <a class="brand" asp-page="/Index" aria-label="Vektor — главная"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M6 11.5 15 22l11-13M18.5 9H26v7.5" /></svg></span><span>Vektor</span></a>
+        <button class="sidebar-close" id="sidebar-close" type="button" aria-label="Закрыть меню">×</button>
         <button class="new-chat" id="new-chat" type="button"><span>＋</span> Новый диалог</button>
         <div class="side-label">Недавние</div>
         <div class="history-list" id="history-list"><p class="empty-history">Здесь появятся ваши диалоги</p></div>
         <div class="sidebar-bottom"><div class="avatar" id="avatar">У</div><div class="account-caption"><strong id="account-name">Пользователь</strong><small>Аккаунт Vektor</small></div><button class="logout-button" id="logout" type="button">Выйти</button></div>
     </aside>
+    <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="Закрыть меню" hidden></button>
     <section class="workspace">
-        <header class="topbar"><span class="model-picker">Vektor <span class="chevron">⌄</span></span><button class="top-action" id="open-admin" type="button">Статистика</button></header>
+        <header class="topbar"><button class="mobile-menu-button" id="mobile-menu" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Открыть меню">☰</button><span class="model-picker">Vektor <span class="chevron">⌄</span></span><button class="top-action" id="open-admin" type="button">Статистика</button></header>
         <main class="chat-scroll">
             <section class="welcome">
                 <div class="welcome-star" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M6 11.5 15 22l11-13M18.5 9H26v7.5" /></svg></div><p class="eyebrow">ВАШ ИИ-ПОМОЩНИК</p><h1>С чего начнём?</h1>
@@ -73,6 +75,10 @@ const fileInput = document.querySelector('#document');
 const fileNameLabel = document.querySelector('#file-name');
 const toolMode = document.querySelector('#tool-mode');
 const historyList = document.querySelector('#history-list');
+const sidebar = document.querySelector('#sidebar');
+const sidebarBackdrop = document.querySelector('#sidebar-backdrop');
+const menuButton = document.querySelector('#mobile-menu');
+const workspace = document.querySelector('.workspace');
 const maxDocumentBytes = 8 * 1024 * 1024;
 const adminDialog = document.querySelector('#admin-dialog');
 let activeConversationId = null;
@@ -80,6 +86,27 @@ let controller = null;
 let navigating = false;
 let attachedFileName = '';
 let authMode = 'login';
+
+const setMobileMenuOpen = open => {
+    const mobile = window.matchMedia('(max-width: 700px)').matches;
+    const isOpen = mobile && open;
+    sidebar.classList.toggle('is-open', isOpen);
+    sidebar.inert = mobile && !isOpen;
+    workspace.inert = isOpen;
+    sidebarBackdrop.hidden = !isOpen;
+    menuButton.setAttribute('aria-expanded', String(isOpen));
+    menuButton.setAttribute('aria-label', isOpen ? 'Закрыть меню' : 'Открыть меню');
+    document.body.classList.toggle('menu-open', isOpen);
+    if (isOpen) document.querySelector('#sidebar-close').focus();
+};
+const closeMobileMenu = () => { setMobileMenuOpen(false); menuButton.focus(); };
+menuButton.onclick = () => setMobileMenuOpen(!sidebar.classList.contains('is-open'));
+document.querySelector('#sidebar-close').onclick = closeMobileMenu;
+sidebarBackdrop.onclick = closeMobileMenu;
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && sidebar.classList.contains('is-open')) closeMobileMenu();
+});
+window.addEventListener('resize', () => setMobileMenuOpen(sidebar.classList.contains('is-open')));
 
 const api = async (url, options = {}) => {
     const response = await fetch(url, {
@@ -123,11 +150,12 @@ const updateDocumentLabel = () => {
 
 const navigate = async action => {
     if (controller || navigating) return;
+    const fromMobileMenu = sidebar.classList.contains('is-open');
     navigating = true;
     updateSendButton();
     try { await action(); }
     catch (error) { alert(error.message || 'Не удалось открыть диалог.'); }
-    finally { navigating = false; updateSendButton(); }
+    finally { navigating = false; setMobileMenuOpen(false); if (fromMobileMenu) promptBox.focus(); updateSendButton(); }
 };
 
 const showMessages = items => {
@@ -278,8 +306,8 @@ dialogForm.addEventListener('submit', async event => {
     }
 });
 
-const renameConversation = item => { if (!controller && !navigating) return openConversationDialog('rename', item); };
-const deleteConversation = item => { if (!controller && !navigating) return openConversationDialog('delete', item); };
+const renameConversation = item => { if (!controller && !navigating) { setMobileMenuOpen(false); return openConversationDialog('rename', item); } };
+const deleteConversation = item => { if (!controller && !navigating) { setMobileMenuOpen(false); return openConversationDialog('delete', item); } };
 
 document.querySelector('#new-chat').onclick = () => navigate(async () => { await createConversation(); promptBox.value = ''; });
 document.querySelector('#open-admin').onclick = async () => {
@@ -362,6 +390,7 @@ document.querySelector('#logout').onclick = async () => {
     showMessages([]);
     historyList.replaceChildren();
     setAuthMode('login');
+    setMobileMenuOpen(false);
     authDialog.showModal();
 };
 promptBox.addEventListener('input', updateSendButton);
@@ -458,6 +487,7 @@ form.addEventListener('submit', async event => {
     }
 });
 
+setMobileMenuOpen(false);
 updateDocumentLabel();
 api('/api/account/me').then(showApplication).catch(() => { setAuthMode('login'); authDialog.showModal(); });
 </script>
