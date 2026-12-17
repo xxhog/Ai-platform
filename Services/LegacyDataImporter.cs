@@ -21,6 +21,7 @@ public sealed class LegacyDataImporter(IWebHostEnvironment environment, VektorDb
             var users = await ReadAsync<List<LocalUser>>(usersPath, cancellationToken) ?? [];
             foreach (var user in users)
                 if (!await db.Users.AnyAsync(item => item.Id == user.Id, cancellationToken)) db.Users.Add(user);
+            await db.SaveChangesAsync(cancellationToken);
         }
         if (File.Exists(usagePath))
         {
