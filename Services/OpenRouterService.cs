@@ -45,16 +45,29 @@ public sealed class OpenRouterService(HttpClient httpClient, IConfiguration conf
             if (data == "[DONE]") break;
 
             using var chunk = JsonDocument.Parse(data);
-            if (!chunk.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0) continue;
-            var delta = choices[0].GetProperty("delta");
-            if (!delta.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String) continue;
+            var root = chunk.RootElement;
+            if (root.TryGetProperty("error", out var streamError))
+                throw new HttpRequestException($"OpenRouter: {ReadStreamError(streamError)}");
+            if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
+            var choice = choices[0];
+            if (choice.TryGetProperty("error", out var choiceError))
+                throw new HttpRequestException($"OpenRouter: {ReadStreamError(choiceError)}");
+            if (!choice.TryGetProperty("delta", out var delta) ||
+                !delta.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String) continue;
             var text = content.GetString();
             if (string.IsNullOrEmpty(text)) continue;
             answer.Append(text);
             await onText(text);
         }
+        if (answer.Length == 0)
+            throw new InvalidOperationException("Модель не прислала текстовый ответ. Попробуйте отправить запрос ещё раз.");
         return answer.ToString();
     }
+
+    private static string ReadStreamError(JsonElement error) =>
+        error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var message)
+            ? message.GetString() ?? "Ошибка генерации"
+            : error.ValueKind == JsonValueKind.String ? error.GetString() ?? "Ошибка генерации" : "Ошибка генерации";
 
     private static string TryReadError(string responseText)
     {

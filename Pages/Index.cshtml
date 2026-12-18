@@ -421,6 +421,7 @@ form.addEventListener('submit', async event => {
     controller = new AbortController();
     updateSendButton();
     stopButton.hidden = false;
+    let answer = null;
     try {
         if (!activeConversationId) await createConversation(true);
         const conversationId = activeConversationId;
@@ -439,6 +440,17 @@ form.addEventListener('submit', async event => {
             updateDocumentLabel();
         }
 
+        const userBubble = document.createElement('p');
+        userBubble.className = 'user-message';
+        userBubble.textContent = content;
+        messages.append(userBubble);
+        answer = document.createElement('p');
+        answer.className = 'assistant-message';
+        answer.textContent = 'Ожидаем ответ модели…';
+        messages.append(answer);
+        messages.classList.add('messages-visible');
+        document.querySelector('.welcome').hidden = true;
+
         const response = await fetch(`/api/conversations/${conversationId}/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -447,20 +459,13 @@ form.addEventListener('submit', async event => {
         });
         if (!response.ok) throw new Error(await responseError(response, 'Не удалось получить ответ.'));
 
-        const userBubble = document.createElement('p');
-        userBubble.className = 'user-message';
-        userBubble.textContent = content;
-        messages.append(userBubble);
-        const answer = document.createElement('p');
-        answer.className = 'assistant-message';
-        messages.append(answer);
-        messages.classList.add('messages-visible');
-        document.querySelector('.welcome').hidden = true;
         promptBox.value = '';
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+        let finished = false;
+        let receivedText = false;
         while (true) {
             const { value, done } = await reader.read();
             if (done) break;
@@ -471,14 +476,27 @@ form.addEventListener('submit', async event => {
                 const dataLine = block.split('\n').find(part => part.startsWith('data:'));
                 if (!dataLine) continue;
                 const data = dataLine.slice(5).trim();
-                if (data === '[DONE]') continue;
+                if (data === '[DONE]') { finished = true; continue; }
                 const part = JSON.parse(data);
                 if (block.startsWith('event: error')) throw new Error(part.error || 'Ошибка OpenRouter');
-                if (part.text) answer.textContent += part.text;
+                if (part.text) {
+                    if (!receivedText) answer.textContent = '';
+                    receivedText = true;
+                    answer.textContent += part.text;
+                }
             }
         }
+        if (!finished || !receivedText) throw new Error('Ответ модели не получен. Попробуйте ещё раз.');
     } catch (error) {
-        if (error.name !== 'AbortError') alert(error.message || 'Не удалось получить ответ.');
+        if (error.name === 'AbortError') {
+            if (answer?.textContent === 'Ожидаем ответ модели…') answer.textContent = 'Генерация остановлена.';
+        } else if (answer) {
+            answer.textContent = answer.textContent === 'Ожидаем ответ модели…'
+                ? `Не удалось получить ответ: ${error.message}`
+                : `${answer.textContent}\n\nОтвет прерван: ${error.message}`;
+        } else {
+            alert(error.message || 'Не удалось получить ответ.');
+        }
     } finally {
         controller = null;
         stopButton.hidden = true;
