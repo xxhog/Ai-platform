@@ -1,0 +1,120 @@
+.theme-toggle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    margin-left: auto;
+    border: 1px solid #e8e8e2;
+    border-radius: 9px;
+    background: #fff;
+    color: #56652f;
+    font-size: 19px;
+    line-height: 1;
+}
+
+.theme-toggle:hover { background: #f0f3e7; }
+.theme-toggle:focus-visible { outline: 2px solid #a9ca45; outline-offset: 2px; }
+.top-action { margin-left: 9px; }
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+    background: #111612;
+    color: #eaf0e7;
+}
+
+html[data-theme="dark"] .app-shell { background: #111612; }
+html[data-theme="dark"] .sidebar { background: #171d19; border-color: #303a31; }
+html[data-theme="dark"] .brand-mark { background: #303b30; box-shadow: none; }
+html[data-theme="dark"] .brand-mark svg { stroke: #c9ea78; }
+html[data-theme="dark"] .new-chat { background: #222b23; border-color: #3a483b; color: #edf2e8; }
+html[data-theme="dark"] .new-chat:hover { background: #2b382d; }
+html[data-theme="dark"] .new-chat span,
+html[data-theme="dark"] .eyebrow,
+html[data-theme="dark"] .dialog-eyebrow { color: #c4e675; }
+html[data-theme="dark"] .side-label,
+html[data-theme="dark"] .empty-history { color: #9faa9d; }
+html[data-theme="dark"] .history-select { color: #cbd6ca; }
+html[data-theme="dark"] .history-item.active,
+html[data-theme="dark"] .history-item:hover { background: #2a352c; }
+html[data-theme="dark"] .history-action { color: #bdc9b9; }
+html[data-theme="dark"] .history-action:hover,
+html[data-theme="dark"] .logout-button:hover { background: #3a473b; color: #fff; }
+html[data-theme="dark"] .sidebar-bottom { border-color: #303a31; }
+html[data-theme="dark"] .avatar { background: #35452f; color: #d3ef9a; }
+html[data-theme="dark"] .sidebar-bottom small,
+html[data-theme="dark"] .logout-button { color: #a7b3a5; }
+
+html[data-theme="dark"] .topbar { border-color: #2e382f; }
+html[data-theme="dark"] .chevron { color: #a9b5a7; }
+html[data-theme="dark"] .top-action,
+html[data-theme="dark"] .theme-toggle,
+html[data-theme="dark"] .mobile-menu-button { background: #222b24; border-color: #39453a; color: #d6e5d0; }
+html[data-theme="dark"] .theme-toggle { color: #cee77f; }
+html[data-theme="dark"] .top-action:hover,
+html[data-theme="dark"] .theme-toggle:hover,
+html[data-theme="dark"] .mobile-menu-button:hover { background: #2f3b31; }
+html[data-theme="dark"] .sidebar-close { background: #303b32; color: #eaf0e7; }
+html[data-theme="dark"] .sidebar-backdrop:not([hidden]) { background: #090d0ab3; }
+
+html[data-theme="dark"] h1,
+html[data-theme="dark"] .suggestion strong { color: #f0f4eb; }
+html[data-theme="dark"] .welcome-copy,
+html[data-theme="dark"] .suggestion small,
+html[data-theme="dark"] .suggestion-arrow { color: #aab6a7; }
+html[data-theme="dark"] .welcome-star svg { stroke: #c1e771; }
+html[data-theme="dark"] .suggestion { background: #1c241e; border-color: #354136; }
+html[data-theme="dark"] .suggestion:hover { background: #263128; border-color: #8cae63; }
+html[data-theme="dark"] .suggestion-icon { background: #35452f; color: #cce78a; }
+html[data-theme="dark"] .user-message { background: #304332; color: #edf6e9; }
+html[data-theme="dark"] .assistant-message { background: #222b25; color: #e2ebe0; }
+
+html[data-theme="dark"] .composer { background: #1d251f; border-color: #3b473c; box-shadow: 0 8px 26px #05080533; }
+html[data-theme="dark"] .composer textarea { background: transparent; color: #f1f5ee; }
+html[data-theme="dark"] .composer textarea::placeholder,
+html[data-theme="dark"] .context-label,
+html[data-theme="dark"] .composer-mode { color: #a5b1a3; }
+html[data-theme="dark"] .composer-mode select,
+html[data-theme="dark"] .tool-button,
+html[data-theme="dark"] .stop-button { background: #283229; border-color: #405043; color: #d6e5d1; }
+html[data-theme="dark"] .tool-button:hover,
+html[data-theme="dark"] .stop-button:hover { background: #354337; }
+html[data-theme="dark"] .tool-divider { background: #425043; }
+html[data-theme="dark"] .send-button { background: #c5e57b; color: #172019; }
+html[data-theme="dark"] .send-button:not(:disabled):hover { background: #d8f39a; }
+html[data-theme="dark"] .send-button:disabled { background: #39453b; color: #8a9b89; }
+html[data-theme="dark"] .disclaimer { color: #98a596; }
+
+html[data-theme="dark"] .conversation-dialog,
+html[data-theme="dark"] .admin-dialog,
+html[data-theme="dark"] .auth-dialog { background: #1c241e; border-color: #465348; color: #eaf0e7; }
+html[data-theme="dark"] .conversation-dialog::backdrop,
+html[data-theme="dark"] .admin-dialog::backdrop,
+html[data-theme="dark"] .auth-dialog::backdrop { background: #070b08b8; }
+html[data-theme="dark"] .conversation-dialog h2,
+html[data-theme="dark"] .admin-heading h2,
+html[data-theme="dark"] .auth-dialog h2 { color: #f0f4eb; }
+html[data-theme="dark"] .dialog-copy,
+html[data-theme="dark"] .dialog-label,
+html[data-theme="dark"] .admin-stat span,
+html[data-theme="dark"] .admin-user-row small { color: #adbaaa; }
+html[data-theme="dark"] .dialog-input { background: #131a15; border-color: #4a594b; color: #eef4ea; }
+html[data-theme="dark"] .dialog-input:focus,
+html[data-theme="dark"] .composer-mode select:focus { border-color: #b6d875; box-shadow: 0 0 0 3px #8ba95944; }
+html[data-theme="dark"] .dialog-cancel { background: #29332b; border-color: #445246; color: #e0eadb; }
+html[data-theme="dark"] .dialog-cancel:hover { background: #364239; }
+html[data-theme="dark"] .dialog-confirm:not(.dialog-danger) { background: #c5e57b; border-color: #c5e57b; color: #172019; }
+html[data-theme="dark"] .dialog-error { color: #ff9a94; }
+html[data-theme="dark"] .admin-close { background: #303b32; color: #dce8d9; }
+html[data-theme="dark"] .admin-stat { background: #252e27; border-color: #3e4b40; }
+html[data-theme="dark"] .admin-stat strong { color: #f0f4eb; }
+html[data-theme="dark"] .admin-user-list,
+html[data-theme="dark"] .admin-user-row { border-color: #3d493e; }
+html[data-theme="dark"] .admin-user-count,
+html[data-theme="dark"] .auth-switch { color: #c5e57b; }
+
+html[data-theme="dark"] .chat-scroll,
+html[data-theme="dark"] .history-list { scrollbar-color: #506252 transparent; }
+html[data-theme="dark"] button:focus-visible,
+html[data-theme="dark"] textarea:focus-visible,
+html[data-theme="dark"] select:focus-visible { outline: 2px solid #c5e57b; outline-offset: 2px; }

@@ -1,12 +1,18 @@
 ﻿<!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#252b28" />
+    <meta name="theme-color" content="#111612" />
+    <script>
+        try {
+            document.documentElement.dataset.theme = localStorage.getItem('vektor-theme') === 'light' ? 'light' : 'dark';
+        } catch { }
+    </script>
     <title>@ViewData["Title"]</title>
     <link rel="icon" type="image/svg+xml" href="~/favicon.svg" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/theme.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/ai.styles.css" asp-append-version="true" />
 </head>
 <body>
